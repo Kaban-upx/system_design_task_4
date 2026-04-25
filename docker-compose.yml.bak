@@ -1,0 +1,54 @@
+  mongo:
+    image: mongo:7.0-jammy
+    container_name: carpool_mongo
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_/data/db
+      - ./validation.js:/docker-entrypoint-initdb.d/01-validation.js:ro
+      - ./data.js:/docker-entrypoint-initdb.d/02-seed.js:ro
+    environment:
+      - MONGO_INITDB_DATABASE=carpool_db
+      - MONGO_INITDB_ROOT_USERNAME=admin
+      - MONGO_INITDB_ROOT_PASSWORD=secure_password_123
+    healthcheck:
+      test: echo 'db.runCommand("ping").ok' | mongosh localhost:27017/carpool_db --quiet
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - carpool_net
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: carpool_api
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - MONGODB_URL=mongodb://admin:secure_password_123@mongo:27017/carpool_db?authSource=admin
+      - DB_NAME=carpool_db
+      - JWT_SECRET=dev_secret_change_in_prod
+      - JWT_ALGORITHM=HS256
+      - ACCESS_TOKEN_EXPIRE_MINUTES=30
+      - ENVIRONMENT=development
+    depends_on:
+      mongo:
+        condition: service_healthy
+    volumes:
+      - ./app:/app/app
+    networks:
+      - carpool_net
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+networks:
+  carpool_net:
+    driver: bridge
+
+volumes:
+  mongo_data:
+    driver: local
